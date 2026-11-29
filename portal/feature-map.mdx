@@ -159,6 +159,16 @@ The portal uses the Next.js App Router with five route groups under `src/app/`. 
 
     **LTV shadow view (LOA-3160 / EDU-30.2, super-admin only).** An `EligibilityLtvShadow` component renders beside the eligibility card exclusively for `super_admin` viewers (hidden entirely for all lender roles). The shadow view reads from the new `/api/evidence/loans/[loanId]/ltv-shadow` route and shows the allowed-LTV value alongside today's LTV, plus an allowed-LTV trail derived from the eligibility structured trail (`eligibility_results.structured_trail`). Trail steps map to prose via `composeEffectiveMaxLtv`: caps/reductions, the grid row, axis values with sources, open checks, and overlay outcomes. Rows written before migration `0183` derive the trail at read time and display "rules version not recorded". The G1 global/per-lender toggle and the D5 post-switch state are not in this build.
 
+    **LTV ledger label expansion (LOA-3160/LOA-3791).** The eligibility card's LTV input breakdown resolves machine reason codes to human-readable labels via JSON files in `packages/app/src/lib/ltv-code-labels/`. Three new label maps were added:
+
+    | File | Codes | Purpose |
+    |---|---|---|
+    | `documentation-type.json` | 5 | Income documentation type gaps: absent, invalid mapping, unavailable, needs review, and unpublished loan record. Corresponds to codes emitted by `readLoanDocumentationTypeV1` (LOA-3791). |
+    | `verified-dti.json` | 7 | DTI input gaps: missing housing payment, unknown or ambiguous credit debt, unverified obligations, joint-pull duplicate, and absent loan-level debt total. |
+    | `configured-inputs.json` | 7 | Configured-input reader gaps: unread `hcltv`, unread property value basis, unknown subordinate lien attributes, unknown asset contributor share, and a generic `configured_input_reader_unavailable` catch-all for inputs not yet read automatically. |
+
+    The existing `credit-events.json` gained two codes: `credit_event_type_absent` (no credit event of this kind on the report) and `credit_event_type_unclassified` (a public record of an unrecognized kind).
+
     **Luxury non-warrantable condo cap fix (LOA-3160).** The purchase path for a Luxury lender non-warrantable-condo property now applies the published purchase cap (80%) instead of the cash-out cap (75%) that was incorrectly used before this change. Cash-out still uses 75% on every cap except that one; `SCF_NON_WARRANTABLE` retains 70% for both purposes.
 
     **Audit overview summary tiles (#5326).** The `AuditOverviewBody` on the Issue Summary page now shows summary tiles for Properties, Credit, Appraisal, and Income. The tiles are rendered by `shared-ui` components:

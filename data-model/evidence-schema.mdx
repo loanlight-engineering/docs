@@ -789,6 +789,22 @@ All rows pin the same producer and locator conventions as v1. Two new observatio
 
 Atlas migration `20261123202831_lease_observation_v2.sql` widens `evidence_capture_attempts.lease_capture_shape_check` to accept `edu30.lease-evidence.v2` alongside v1, and updates `evidence_observation_items.period_presence_check` to allow `lease.start_date` and `lease.term` without a period qualifier.
 
+## LOA-3160 — lease observation v3 (Atlas migration `20261128044349`)
+
+Lease evidence v3 adds per-unit occupancy fact codes to the evidence ledger. The migration updates two constraints:
+
+- `evidence_observation_generations.lease_capture_shape_check` is widened to accept `edu30.lease-evidence.v3` alongside v1 and v2.
+- `evidence_observation_items.period_presence_check` is extended to allow four unit-occupancy observation codes on `subject_property` subjects without a period qualifier:
+
+| Code | Subject | Value type |
+|---|---|---|
+| `unit.label` | `subject_property` | text |
+| `unit.occupancy` | `subject_property` | text |
+| `unit.occupancy_source` | `subject_property` | text |
+| `unit.lease_placed` | `subject_property` | boolean |
+
+Both constraints are installed `NOT VALID` and validated in the same migration. Existing lease observations (v1, v2) are unaffected.
+
 ## evidence_rental_income_versions (LOA-3160, Atlas migration 20261123202830)
 
 Records the rental-income version marker per audit run. This table is the LTV shadow's authoritative record of which rental income run was used and what source content it was computed from.
@@ -870,6 +886,43 @@ canonicalized here — a reader maps them; an unmapped value stays raw.
 The doc-type code set preserves every origin's raw value separately — when two origins disagree,
 both are kept. The channel is the Encompass origination channel as received. `preserveTextWhitespace: true`
 ensures exterior whitespace in raw text fields is not stripped before storage.
+
+## LOA-3801 — urla-declarations.v15 (shared-types 9.18.0)
+
+`@loanlight-engineering/shared-types` **9.18.0** publishes `URLA_DECLARATIONS_V15_REGISTRY`
+(`urla-declarations.v15`). It extends v14 with one additional declaration row for the 1003 stated
+monthly rent (LOA-3801 AC 11):
+
+| Code | Subject | Value type | MISMO path |
+|---|---|---|---|
+| `subject_property.estimated_gross_monthly_rent_amount` | `subject_property` | `decimal_amount` (USD) | `COLLATERALS/COLLATERAL/SUBJECT_PROPERTY/PROPERTY_DETAIL/RentalEstimatedGrossMonthlyRentAmount` |
+
+Sensitivity: `restricted`. Adopter: `EDU-03`. The row sits in the same `PROPERTY_DETAIL` container
+as `subject_property.acquired_date` and `subject_property.original_cost_amount`. An audit whose
+MISMO carries the element has the stated rent in EDU as a declared subject-property value; one
+whose MISMO does not carries coverage `absent` with no assertion — never a zero amount. An
+assertion whose coverage says `absent` is rejected. Every v14 row is included by reference;
+earlier snapshots are unchanged.
+
+## LOA-3160 — urla-declarations.v16 (shared-types 9.19.0)
+
+`@loanlight-engineering/shared-types` **9.19.0** publishes `URLA_DECLARATIONS_V16_REGISTRY`
+(`urla-declarations.v16`). It extends v15 with five declaration rows for MISMO loan amortization,
+construction method, PUD indicator, and HELOC maximum balance:
+
+| Code | Subject | Value type | MISMO path |
+|---|---|---|---|
+| `loan.amortization_type` | `loan` | text | `LOAN/AMORTIZATION/AMORTIZATION_RULE/AmortizationType` |
+| `loan.amortization_term_months` | `loan` | integer (months) | `LOAN/AMORTIZATION/AMORTIZATION_RULE/LoanAmortizationPeriodCount` |
+| `subject_property.construction_method_type` | `subject_property` | text | `COLLATERALS/COLLATERAL/SUBJECT_PROPERTY/PROPERTY_DETAIL/ConstructionMethodType` |
+| `subject_property.pud_indicator` | `subject_property` | boolean | `COLLATERALS/COLLATERAL/SUBJECT_PROPERTY/PROPERTY_DETAIL/PUDIndicator` |
+| `liability.heloc_maximum_balance_amount` | `liability` | `decimal_amount` | `LIABILITY/LIABILITY_DETAIL/HELOCMaximumBalanceAmount` |
+
+All five rows: sensitivity `restricted`, cardinality `single`, adopter `EDU-03`. Missing leaves
+remain coverage `absent` without assertions; explicit `false` and zero remain present. Readers
+select `SubjectLoan` and express the amortization count in months using `LoanAmortizationPeriodType`.
+Construction method alone does not prove absence of log construction. Every v15 and earlier row is
+included by reference; earlier snapshots are unchanged.
 
 ## Related
 

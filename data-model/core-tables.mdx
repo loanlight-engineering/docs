@@ -41,6 +41,7 @@ The table also carries many MISMO/Encompass loan attributes: `ltv`, `combined_lt
 <ParamField path="interest_only" type="boolean (nullable)">Whether the loan has an interest-only period. Sourced from Encompass field 2982 (`loan.regulationZ.interestOnlyIndicator`); wire name `interestOnly`.</ParamField>
 <ParamField path="interest_only_term" type="integer (nullable)">Length of the interest-only period in months. Sourced from Encompass field 1177 (`loan.regulationZ.interestOnlyMonths`); wire name `interestOnlyTerm`. Stored as integer (unlike most Encompass numerics, which are text via `numberOrString`).</ParamField>
 <ParamField path="channel" type="text (nullable)">Origination channel from Encompass custom field `CUST01FV`. Wire name `channel`.</ParamField>
+<ParamField path="supplied_loan_type" type="text (nullable)">Added by migration `20261128175425` (LOA-3791). The raw loan documentation type as supplied by the LOS, retained before any canonical mapping. Preserved on sparse upserts — a later explicit replacement updates subsequent audits while earlier audits remain unchanged. `NULL` when the LOS did not supply a documentation type. The canonical type is derived at read time by `readLoanDocumentationTypeV1` using `eligibility_configs.documentation_type`.</ParamField>
 
 Indexes: `idx_loans_lender_id`, `idx_loans_loan_number`, `idx_loans_processing_status`, `idx_loans_loan_type`. Partial uniques: `(loan_number, lender_id)` where lender not null, `(loan_number)` where lender null, and `encompass_loan_id` where not null.
 
