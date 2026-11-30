@@ -75,7 +75,9 @@ The updated-run flow is gated by an appraisal feature flag. When it is off, all 
 || `GET /api/v1/portal/appraisals/:id/pdf-url` | Signed URL |
 || `GET /api/v1/portal/appraisals/:id/photos` | Photo list from `appraisal_photos` (`Cache-Control: no-store`) |
 || `GET /api/v1/portal/appraisals/:id/photos/:photoId/image` | Photo image |
-|| `POST /api/v1/portal/appraisals/:id/iris/analyze` | On-demand IRIS analysis for an entitled lender (SSE) |
+||| `POST /api/v1/portal/appraisals/:id/iris/analyze` | On-demand IRIS analysis for an entitled lender (SSE) |
+||| `GET /api/v1/portal/appraisals/:id/iris/checklist` | IRIS photo checklist. Serves every viewer of the photo review (LOA-3821 — previously staff-only). Lender viewers receive a filtered response via `checklist-redaction.ts`: `costUsd`, `analyzers`, per-check analyzer details (sketch counts, subject listing, MLS notes), and comparable diagnostics are dropped; each check keeps only `key`, `name`, `kind`, `outcome`, `reason`, `message`, `lines`, `parts`, `photos`, and `pages`. Shadow concepts and their report quotes are additionally suppressed for lender viewers. The portal reads with `spend: false` to skip the cost query. Octy reads the full result through the unchanged `internal/iris/checklist` route. The portal Checklist tab is now the first tab and the default view once IRIS analysis is ready. |
+||| `GET /api/v1/portal/audits/:auditId/appraisal/:runId/iris/checklist` | Audit-scoped IRIS checklist; same visibility and redaction rules as the run-scoped route. |
 
 <Note>
 `GET /api/v1/portal/appraisals/:id/pages/:pageNumber/image` was removed in LOA-1901. Photo data now comes from `appraisal_photos` rows via the `/:id/photos` endpoint.

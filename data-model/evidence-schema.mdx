@@ -924,6 +924,87 @@ select `SubjectLoan` and express the amortization count in months using `LoanAmo
 Construction method alone does not prove absence of log construction. Every v15 and earlier row is
 included by reference; earlier snapshots are unchanged.
 
+## LOA-3822 — urla-declarations.v17 (shared-types 9.20.0)
+`@loanlight-engineering/shared-types` **9.20.0** publishes `URLA_DECLARATIONS_V17_REGISTRY`
+(`urla-declarations.v17`). It extends v16 with three declaration rows for the subject property's
+legal structure and the lender's stated qualification ratios.
+
+| Code | Subject | Value type | MISMO path | Notes |
+|---|---|---|---|---|
+| `subject_property.project_legal_structure_type` | `subject_property` | text | `COLLATERALS/COLLATERAL/SUBJECT_PROPERTY/PROJECT/PROJECT_DETAIL/ProjectLegalStructureType` | Raw B324 enumeration text (`CommonInterestApartment`, `Condominium`, `Cooperative`, `Unknown`); unlisted text values survive unchanged — no enum rejection, no lender classification. |
+| `loan.total_debt_expense_ratio_percent` | `loan` | decimal (percent) | `LOANS/LOAN/QUALIFICATION/TotalDebtExpenseRatioPercent` | Lender's stated total-debt expense ratio. Retains source scale and precision, including zero and values over 100; never recomputed, rescaled, or clamped. |
+| `loan.housing_expense_ratio_percent` | `loan` | decimal (percent) | `LOANS/LOAN/QUALIFICATION/HousingExpenseRatioPercent` | Lender's stated housing expense ratio. Same scale and precision rules as the debt ratio. |
+
+All three rows: sensitivity `restricted`, cardinality `single`, adopter `EDU-03`. Missing leaves
+remain coverage `absent`. Every v16 row is included by reference; earlier snapshots are unchanged.
+
+## LOA-3822 — EDU read-time registry
+LOA-3822 Build 2 (`loanlight-api` #6085) introduces `EDU_READ_TIME_REGISTRY`
+(`ltv-shadow/read-time-values.ts`), a catalog of values that are **derived on read** from existing
+evidence rather than stored as new emission batches. The ruling was "derive on read; do not store
+derived copies" (operator ruling, 29 Nov 2026). No new DB tables or columns are added.
+Stored-definition adapters continue to admit stored emissions; read-time entries admit no writes.
+
+The four typed readers registered as `kind: "read_time"`:
+
+**Reserves.** Applies the LOA-1938 rule: `(liquid assets − deposited gifts) / proposed PITIA`. All
+arithmetic runs in exact bigint cents. A total whose cents exceed `Number.MAX_SAFE_INTEGER`, or
+whose dollar value does not round-trip to the same cents, becomes the named gap
+`amount_exceeds_exact_range` and reading continues. Missing inputs — an unread asset amount or
+gift — yield named gaps; partial inventories never become complete totals.
+
+**Financed-property count and REO exposure.** Computed from the declared REO inventory and each
+property's stated lien balance. Free-and-clear properties are excluded by identity. An unread lien
+balance yields a named gap instead of a partial count or sum. Exposure sums use cent precision.
+
+**CLTV.** Calls the existing shadow calculation, retaining its supporting ledger/pin identities.
+An incomplete lien stack stays a named gap. The defined stored code `cltv.evidence_ratio` is not
+written by this reader.
+
+**DSCR ratio.** Returns the DSCR agent claim's own ratio, event IDs, ratio provenance, and claim
+status. Never recomputes the ratio. A retained claim remains visible while its refresh is pending.
+
+## LOA-3160 — CDA review product pin (Build 6)
+The Clear Capital CDA inventory is now captured at the audit's evidence barrier (alongside the
+DSCR, closing-disclosure, and entity-owner captures) and stored as evidence. The capture:
+
+- Reads `collateral_review_orders` through the `CDA_ORDER_INVENTORY` port (token bound by
+  `CdaOrderInventoryPortsModule`; audit never imports the collateral-review module directly).
+- Retains the inventory as a `vendor_json` row in `evidence_sources` and pins it to the audit
+  under slot `edu30.review_product` in `evidence_audit_source_pins`. The pin is taken once per
+  audit; a later capture is an existence probe and writes nothing — a CDA that completes after the
+  barrier reaches the next audit.
+- The receipt holds contract version, scope, and each order's id, vendor id, status, requested and
+  completed times, value, vendor variance, and risk score. Excluded mock order IDs are listed
+  separately.
+
+**Selection (`review-product-receipt.ts`).** A value is selected only when every succeeded
+non-mock CDA carries a positive value and they all agree. A succeeded CDA with a null, zero, or
+negative value, or with no recorded completion time, makes the inventory
+`review_product_value_indeterminate`. Disagreeing values give `review_product_selection_unresolved`.
+Gap precedence (most to least specific): `review_product_value_indeterminate` >
+`review_product_pending` > `review_product_not_completed` > `review_product_mock_excluded` >
+`review_product_not_ordered_through_loanlight`.
+
+**Variance.** `reviewProductVariancePct` is recomputed as `(appraised − review) / appraised × 100`
+against the appraisal value the LTV policy actually uses — the agreed final value, or the
+lower-of selection per `guideline-answers.v4.ts::lowerOfPair`. This differs from the stored
+`cda_variance` on `collateral_review_orders`, which is measured against whatever value Clear
+Capital was sent and uses the vendor's sign convention. The vendor figure remains in
+`rawValue.vendorComparison`. Variance is `verified` only when both the review value and the
+selected appraisal are verified.
+
+**D14 impact.** The matrix check `reviewVarianceAbovePct: 10` now receives the recomputed
+variance. A CDA more than 10% below the appraisal triggers `secondAppraisalRequired`; one within
+10% does not. Audits without a pin replay the previous `eligible_review_product_role_unverified`
+gap unchanged.
+
+<Note>
+No migration or shared-types registry change is needed. The `vendor_json` source kind and
+`evidence_audit_source_pins` already exist; this adds only the new slot name
+`edu30.review_product`.
+</Note>
+
 ## Related
 
 <Columns cols={2}>
