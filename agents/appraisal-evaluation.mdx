@@ -581,9 +581,9 @@ The IRIS photo checklist is the fourth step in the IRIS pipeline, running after 
 
 | Item | Key | Kind | Deephaven check(s) | What it evaluates |
 |---|---|---|---|---|
-| Comparable photos taken by the appraiser | `comparable_photos` | `comparable_verification` | 1100 | Two-stage check: (1) PDQ hash comparison against Zillow/Redfin listing photos; (2) when PDQ finds no copy, a crop-match scan (`listing_crop_match` analyzer) on up to 4 linked report photos per comparable. The crop scan uses ORB features and RANSAC affine fit to detect photos the appraiser cut, resized, or squeezed from a listing photo. MLS-watermarked and subject photos fail. |
+| Comparable photos taken by the appraiser | `comparable_photos` | `comparable_verification` | 1100 | Two-stage check: (1) PDQ hash comparison against Zillow/Redfin listing photos — a comparable's exterior photos are compared **only** against that comparable's listing exteriors (LOA-3843); (2) when PDQ finds no copy, a crop-match scan (`listing_crop_match` analyzer) on up to 4 linked report photos per comparable. The crop scan uses ORB features and RANSAC affine fit to detect photos the appraiser cut, resized, or squeezed from a listing photo. MLS-watermarked and subject photos fail. |
 | Exterior photos complete | `exterior_views` | `required_photos` | 1103 | Front, rear, and street views present; side-view count matches the attachment type. |
-| Interior rooms photographed, captioned and on the sketch | `rooms_photographed` | `room_inventory` | 1102, 1105 | Distinct bedrooms, bathrooms, and kitchens in photos match the report's room counts; captions name the room; floor-plan sketches cover every room the report counts. |
+| Interior rooms photographed, captioned and on the sketch | `rooms_photographed` | `room_inventory` | 1102, 1105 | Distinct bedrooms, bathrooms, and kitchens in photos match the report's room counts; captions name the room; floor-plan sketches cover every room the report counts. The caption reader now also reads labels printed **beside** a photo (left or right column) in addition to labels above, below, or inside it — see [IRIS caption reader](#iris-caption-reader-loa-3843) below. |
 | Amenities match the photos | `amenities_match_photos` | `reconcile_concepts` | 1104 | Reads amenity concepts from the sales-grid Subject column; compares the report's answers against the subject photos in both directions, using the reconcile concept config. |
 | Condition issues match the photos | `condition_issues_match_photos` | `reconcile_concepts` | 1101, 1106 | Uses the reconciliation system's own result for `condition_issues` in both directions. |
 | Plat map marks the subject | `plat_map_marked` | `plat_map` | 1107 | Plat map is present and marks the subject parcel. Location and flood maps are never accepted as the plat map. |
@@ -609,6 +609,19 @@ The IRIS photo checklist is the fourth step in the IRIS pipeline, running after 
 - Photos named for different units ("Unit 2", "Apt B") are never merged.
 - When a photo's caption names a room not counted by this check (living room, den, office), the check inspects the photo and may count it as `other_room`, which rolls up as can't tell with a note.
 - Misspelt captions (OSA distance 1 for 5–6 letter words, 2 for 7+, same first letter) are matched to their intended room type.
+
+#### IRIS caption reader (LOA-3843)
+
+The caption reader in `evidence/caption-text.ts` extracts the printed label for each photo. Before LOA-3843, it looked only above, below, and inside a photo, which missed form addenda that print labels in a column beside the photo (e.g. ACI 1073 reports, where "Kitchen" appears to the right of the photo).
+
+A label is now accepted as a caption when it is printed **beside** a photo (left or right) and all of the following hold:
+- The label's bounding box sits within the photo's height.
+- The label's nearest edge starts within 0.08 of the page width from the photo's edge.
+- Each line contributes only the phrase nearest the photo (words chained within 0.02 of the page width); other text in the same row is treated as a separate column.
+- The label overlaps no other figure.
+- The label is nearer to this photo than to any other figure on that side.
+
+A form field is **never** treated as a caption. A form field is a recognized field name followed by a colon, bare or filled (e.g. `"Comment:"`, `"Description:"`, `"Appraised Date: February"`). A caption may carry its own colon (`"Living Area:"`, `"FRONT VIEW: SUBJECT PROPERTY"`) and is read whole. Where a known field name appears within a label's text run, the reader splits there. A label wrapped onto a second line within one line-block is joined (e.g. `"FRONT VIEW OF SUBJECT PROPERTY"`).
 
 #### Crop-match analyzer (LOA-3781)
 

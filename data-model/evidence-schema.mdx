@@ -837,6 +837,39 @@ Records subsequent loan-context captures for an audit run. The initial `loan_con
 
 Index: `evidence_loan_context_captures_source_idx` on `(source_id, lender_id, loan_id)`.
 
+## evidence_pii_residency_verdicts (LOA-3160, Atlas migration 20261130065353)
+
+Records the PII-Validation agent's `CitizenshipResidency` verdict for each audit run so the EDU LTV shadow can consume the residency classification without re-running the PII agent. Append-only: `BEFORE UPDATE/DELETE` and `BEFORE TRUNCATE` triggers use `evidence_reject_history_mutation()`, and `UPDATE, DELETE, TRUNCATE` are revoked from `PUBLIC`.
+
+Each row is one of two kinds, enforced by a CHECK constraint:
+- **`generation`** — a marker row written when the PII agent begins a new generation. No verdict columns are set.
+- **`verdict`** — a per-document residency verdict for one borrower. All verdict columns are set.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `uuid PK` | Default `gen_random_uuid()`. |
+| `lender_id` | `uuid NOT NULL` | Scope; FK via composite FK to `audit_runs(id, lender_id, loan_id)`. |
+| `loan_id` | `uuid NOT NULL` | Scope. |
+| `audit_run_id` | `uuid NOT NULL` | Scope. |
+| `sequence` | `integer NOT NULL` | CHECK `> 0`. Monotonically increasing within the audit run. |
+| `kind` | `text NOT NULL` | CHECK: `generation` \| `verdict`. |
+| `result_generation_id` | `uuid NOT NULL` | The PII agent generation that produced this row. |
+| `generation_persisted_at` | `timestamptz NOT NULL` | When the generation was persisted. |
+| `validation_result_id` | `uuid NULL` | Present on `verdict` rows only. FK to `pii_validation_results`. |
+| `document_validation_id` | `uuid NULL` | Present on `verdict` rows only. UNIQUE — one verdict per document validation. |
+| `borrower_role_label` | `text NULL` | Present on `verdict` rows; the borrower’s role label (e.g. `"Borrower"`). |
+| `declared_class` | `text NULL` | Present on `verdict` rows. CHECK: `citizen` \| `permanent` \| `non_permanent` (or NULL). |
+| `verdict` | `text NULL` | Present on `verdict` rows. CHECK: `confirms` \| `contradicts` \| `uncorroborated`. |
+| `document_type` | `text NULL` | Present on `verdict` rows. CHECK: `combined_identification` \| `green_card` \| `itin_card` \| `passport` \| `visa` \| `other` (or NULL). |
+| `recorded_at` | `timestamptz NOT NULL` | Default `clock_timestamp()`. |
+
+Indexes:
+- `evidence_pii_residency_verdicts_audit_sequence_idx` on `(audit_run_id, sequence)`.
+- `evidence_pii_residency_verdicts_generation_idx` on `(audit_run_id, generation_persisted_at DESC, sequence DESC) WHERE kind = 'generation'`.
+- `evidence_pii_residency_verdicts_loan_lender_idx` on `(loan_id, lender_id)`.
+
+The kind-specific CHECK guarantees that generation rows carry no verdict fields and verdict rows carry all required verdict fields. EDU reads the latest `generation` row to find which PII verdict generation to consume, then joins the `verdict` rows for that run to derive the borrower’s citizenship classification.
+
 ## LOA-3160 — urla-declarations.v13 (shared-types 9.16.0)
 
 `@loanlight-engineering/shared-types` **9.16.0** publishes `URLA_DECLARATIONS_V13_REGISTRY`

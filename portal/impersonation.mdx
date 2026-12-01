@@ -62,12 +62,38 @@ The `chat` flag was the lone feature that internal staff bypassed, so this value
     Clicking **View as client** on a second lender while already viewing one replaces the first session — there is at most one active viewing session per sign-in.
   </Step>
   <Step title="While active">
-    The `ImpersonationBanner` shows the signed-in user's name, a note that changes are recorded under that name, the time remaining of the 60-minute session, and an **Exit to Platform** action. The top bar shows the client's branding while viewing.
+    The `ImpersonationBanner` shows the signed-in user's name, a note that changes are recorded under that name, the time remaining of the 60-minute session, an **Exit to Platform** action, and (LOA-3586) a keyboard-accessible **Super admin view / Lender view** toggle. The top bar shows the client's branding while viewing.
+  </Step>
+  <Step title="Switch view mode">
+    The view mode toggle calls `PUT /auth/impersonate/view-mode` — a CSRF-checked route scoped to the caller's own active viewing session on a non-internal lender. Switching clears the cached user and reloads. A page present in both views keeps its URL; a page missing in the target view lands on the portal landing page. A failed switch leaves the banner on the server's current mode.
   </Step>
   <Step title="Exit">
     **Exit to Platform** calls `DELETE /api/admin/impersonate` → backend `/auth/impersonate`, then redirects to `/platform`. Logout (`/api/auth/logout`) best-effort issues `DELETE /auth/impersonate` first, because the impersonation row outlives WorkOS sign-out. A failed exit (not `DELETE`) shows an error without leaving the page.
   </Step>
 </Steps>
+
+## View modes (LOA-3586)
+
+A viewing session has two modes, stored in `portal_impersonation_sessions.view_mode`:
+
+| Mode | Stored value | Effective role | Behavior |
+|---|---|---|---|
+| **Super admin view** | `super_admin` | `super_admin` (unchanged) | Full write access, internal flags visible. This is the default on every session start. |
+| **Lender view** | `lender` | `client_admin` | Read-only. `WorkOSTokenVerifier.verify` returns `client_admin` and a non-internal home lender while keeping the real user, lender, and session ids. |
+
+In Lender view, both portal guards refuse every non-`GET`/`HEAD`/`OPTIONS` request with **403 `LENDER_VIEW_READ_ONLY`** before the role check runs, unless the handler carries an `@AllowInLenderView(reason)` decorator (reason is mandatory). The only production exceptions are the bank-statement export (without notes) and the audit-run bug report. An unknown stored mode fails closed as Lender view.
+
+`/auth/me` reports the current `viewMode` (`super_admin` | `lender`). The portal API client converts any `403 LENDER_VIEW_READ_ONLY` into a shared notice shown by the standard error toast.
+
+**What is hidden or disabled in Lender view:**
+- Settings tabs not available to `client_admin` (Users, Document Routing, Key Field Review, Appraiser Deny List)
+- Appraisal, credit, and income rule controls (severity, enable, bulk actions, adoption, custom rules, thresholds)
+- Appraisal and credit run page actions, findings Override and Revert, and bank-statement write controls
+- Internal feature flags (shown in Super admin view, hidden in Lender view)
+
+<Note>
+The new migration `20261130222112_impersonation_view_mode.sql` adds `view_mode` (text, `NOT NULL`, default `super_admin`, CHECK-constrained to `super_admin` | `lender`) to `portal_impersonation_sessions`. The column resets to `super_admin` on every new viewing session start.
+</Note>
 
 <Warning>
 One viewing session per sign-in. Clicking **View as client** on a second lender replaces the first; any tab still open on the first lender's pages sends its next save to the second lender's session.

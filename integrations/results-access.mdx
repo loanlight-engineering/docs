@@ -4,10 +4,11 @@ description: Short-lived results-access URLs and the documents.classified push-b
 icon: link
 ---
 
-After an EPC audit completes, two mechanisms push results back toward Encompass: the
-`loanlight.documents.classified` event (which lets the integrations server carve classified
-documents back into Encompass) and a short-lived, single-use **results-access URL** the
-Encompass Plugin Client (EPC) uses to open the completed audit.
+Two mechanisms push results back toward Encompass: the `loanlight.documents.classified` event
+(which lets the integrations server carve classified documents back into Encompass) and a
+short-lived, single-use **results-access URL** the Encompass Plugin Client (EPC) uses to open the
+audit results. As of LOA-3716, the EPC plug-in can open results while an audit is still running,
+so the URL is minted for `pending`, `processing`, `failed`, and `complete` runs alike.
 
 ## EPC results-access URL
 
@@ -41,16 +42,20 @@ The guard populates `req.user.{lenderId, lenderCode}` from the requestor id (see
 <Steps>
   <Step title="Verify ownership">
     `auditService.getAuditRunByLender(auditId, lenderId)` → 404 `{ error: "audit_not_found" }`
-    if the run is not owned by this lender.
-  </Step>
-  <Step title="Verify completion">
-    `auditRun.status !== "complete"` → 409 `{ error: "audit_not_complete" }`.
+    if the run is not owned by this lender **or has no loan**, in any run status.
   </Step>
   <Step title="Mint the URL">
     `resultsAccessService.generateAccessUrl(auditId, lenderId, lenderCode, loan_id, embedContext,
-    "epc-results-exchange")` returns `{ url, expiresAt }`.
+    "epc-results-exchange")` returns `{ url, expiresAt }`. Minting succeeds for `pending`,
+    `processing`, `failed`, and `complete` runs — there is no longer a 409 for an incomplete run.
   </Step>
 </Steps>
+
+<Note>
+The previous `auditRun.status !== "complete"` → 409 `{ error: "audit_not_complete" }` check was
+removed in LOA-3716. The Encompass plug-in now frames the portal results page while the audit is
+still running, so the URL must be obtainable before completion.
+</Note>
 
 It emits a structured log `event: "epc_access_url_minted"` (`auditId, lenderId, requestorId,
 sourceIp, expiresAt`).

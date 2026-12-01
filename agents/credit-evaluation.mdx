@@ -198,14 +198,18 @@ When `dscrLoan` is true the ratio is not computed and `dtiShown` is `false`, so 
 from the per-person loan narrative lines. `generateCreditSummary` produces `aiSummary` (skipped
 when no OpenAI client is configured).
 </Accordion>
-<Accordion title="aggregate — persist">
-Builds the completed payload (status `completed`, `extractedData` = facts, `complianceResults`,
+<Accordion title="aggregate — verify and persist">
+Before the aggregate transaction (LOA-3842), the agent reconstructs report pages, verifies extracted fields, and reads the ordered date. The verified handoff carries per-field status and matched printed spans, page fingerprints, and an ordered date with occurrences or a named gap. `admitCaptured` writes the resulting `credit_evidence_generations` row — this is now the **only** path that admits a credit evidence generation. If verification is unavailable (e.g. the verifier throws), EDU freezes the published values and retains the facts.
+
+The aggregate transaction then builds the completed payload (status `completed`, `extractedData` = facts, `complianceResults`,
 `overallRisk` via `computeOverallRisk`, `aiSummary`, `coveragePercent`, `isScanned`,
 `layersUsed`, `dtiRatio`, `grossMonthlyIncome`, `ruleSetId`/`ruleSetVersion`,
 `auditedCreditDocumentId`). The solo path runs `UPDATE credit_runs` where status is in
 (`pending`, `running`) and never writes a null `ruleSetId`. The audit path runs
 `INSERT … ON CONFLICT` with `setWhere: ne(status, 'reviewed')`. Then it seeds key-field reviews
 via `keyFieldReviewsService.seedForRun({ agent: "credit", … })`.
+
+**Architecture note (LOA-3842).** Page reconstruction, printed readers and lexer, versioned field and owner verification, credit-event reading, and the ordered-date reader moved from EDU into `src/lib/credit-pipeline/verification`. EDU's admission now calls the credit agent's historical replay functions with the retained bytes, preserving the existing ledger envelope and implementation identities (`edu26-v1`, `credit_field_verifier.v2`, `credit_field_verifier.flow.v1`).
 </Accordion>
 </AccordionGroup>
 
@@ -567,9 +571,12 @@ Human-in-the-loop tables: `credit_corrections` (field edits) and `credit_rule_ov
 <ResponseField name="evidence_loan_context_captures" type="table">
 Append-only table (Atlas migration `20261114150750`, LOA-3160) that records generation 2+ re-captures of the loan context for an audit run. The initial loan-context capture lives in `evidence_audit_source_pins`; subsequent re-captures (when new Encompass loan data arrives during the audit) are written here. PK is `(audit_run_id, generation)` with `generation >= 2`. The LTV shadow calculation reads the latest generation to pick up updated citizenship, prepayment penalty, and interest-only inputs. See [evidence capture schema](/data-model/evidence-schema#evidence-loan-context-captures-loa-3160-atlas-migration-20261114150750) for the full schema.
 </ResponseField>
-
 <ResponseField name="credit_evidence_generations" type="table">
-Migration `0212` (LOA-2997 / EDU-26) adds `credit_evidence_generations`, which stores point-in-time snapshots of a completed credit run for use as evidence by downstream systems (such as the eligibility engine’s LTV calculation). One row per snapshot. Key columns: `run_id` (FK to `credit_runs.id`), `lender_id`, `loan_id`, `audit_run_id`, `audited_credit_document_id`, `source` (jsonb — the extraction provenance), `facts` (jsonb — the full `CreditFacts` snapshot at generation time), `layers_used`, `is_scanned`, `implementation` (jsonb — identifies which code version produced this generation), `settings` (jsonb), `completed_at`, `ordered_date` (jsonb — the resolved credit report reference date used for ordering), `field_verification` (jsonb), `verification_pages` (jsonb), `predecessor_generation_id` (nullable FK — the prior generation this one supersedes), and `capture_seq` (positive integer, unique within a run). Unique constraints: `(id, lender_id, loan_id)` for scope identity and `(run_id, capture_seq)` for run sequence. The `evidence_decision_watermarks` table gains a `credit_membership` jsonb column (migration `0216`) to record which credit evidence generation contributed to each watermark decision.
+Migration `0212` (LOA-2997 / EDU-26) adds `credit_evidence_generations`, which stores point-in-time snapshots of a completed credit run for use as evidence by downstream systems (such as the eligibility engine's LTV calculation). One row per snapshot. Key columns: `run_id` (FK to `credit_runs.id`), `lender_id`, `loan_id`, `audit_run_id`, `audited_credit_document_id`, `source` (jsonb — the extraction provenance), `facts` (jsonb — the full `CreditFacts` snapshot at generation time), `layers_used`, `is_scanned`, `implementation` (jsonb — identifies which code version produced this generation), `settings` (jsonb), `completed_at`, `ordered_date` (jsonb — the resolved credit report reference date used for ordering), `field_verification` (jsonb), `verification_pages` (jsonb), `predecessor_generation_id` (nullable FK — the prior generation this one supersedes), and `capture_seq` (positive integer, unique within a run). Unique constraints: `(id, lender_id, loan_id)` for scope identity and `(run_id, capture_seq)` for run sequence. The `evidence_decision_watermarks` table gains a `credit_membership` jsonb column (migration `0216`) to record which credit evidence generation contributed to each watermark decision.
+
+<Note>
+**Credit admission is now audit-time only (LOA-3844).** The 5-minute evidence collection retry tick that re-attempted loan-context, credit, and income captures was deleted. For credit, `admitCaptured` in the `aggregate` node is the only write path — there is no background retry. A capture that fails at audit completion becomes a named gap on read; the next audit is the effective retry. The recompute sweep's census steps (which still serve the four non-LTV producers) are unaffected.
+</Note>
 </ResponseField>
 
 **CRED_031 — Minimum Usable Score Count**

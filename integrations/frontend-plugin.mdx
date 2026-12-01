@@ -25,8 +25,8 @@ Under `app/`:
 
 | Route | Purpose |
 |---|---|
-| `/` | Home — routes to `NewAudit`, `AuditRunning`, or `/audit/embed/` on `Complete`, based on `originResponse.auditDetail.auditState`. When `auditState` is `Error` and `errorCode === "NO_DOCUMENTS"`, the running-audit screen shows a **"No documents to audit"** state instead of the generic error: the **Retry** button is replaced by a **Choose documents** button that clears the audit state and routes the user back to `NewAudit` so they can re-submit with documents attached. This code never polls, because polling would time out on the same `NO_DOCUMENTS` result and then report `CONNECTION_LOST`. |
-| `/audit/embed/` | Audit results — mints a one-shot exchange token via `GET /integrations/audits/:auditId/external-url?embedContext=iframe&layout=full`, then renders the full portal audit view inside a sandboxed `<iframe>`. Falls back to an `AgentNotRunCard` if minting fails, with a **Retry** button. See [Audit results embed](#audit-results-embed-loa-285629513019-3071). |
+| `/` | Home — routes to `NewAudit`, `AuditRunning`, or `/audit/embed/` based on audit state (LOA-3716). Every submission calls `beginSubmission()`, which records the superseded run, bumps a generation counter, and clears the known-running flag. The poll ignores the superseded run in every state. When the confirmed run id is known, `useRunReadiness` polls every 3 s for a results link; the home route frames `/audit/embed/` as soon as that link succeeds, even while the audit is still `Processing` or `Failed`. When `auditState` is `Error` and `errorCode === "NO_DOCUMENTS"`, the running-audit screen shows a **"No documents to audit"** state: **Retry** is replaced by **Choose documents** so the user can re-submit with documents attached. After 30 minutes a run that was seen `Processing` shows the slow-line card with **Close** and keeps polling; a run never seen `Processing` shows the lost-connection screen with **Retry Audit**. |
+| `/audit/embed/` | Audit results — uses the results link already obtained by `useRunReadiness` (LOA-3716), or mints a fresh one via `GET /integrations/audits/:auditId/external-url?embedContext=iframe&layout=full` for complete audits. Renders the full portal audit view inside a sandboxed `<iframe>`. Falls back to an `AgentNotRunCard` if minting fails, with a **Retry** button. See [Audit results embed](#audit-results-embed-loa-285629513019-3071). |
 | `/design-system` | Component gallery (non-prod). |
 
 ## The two backends it talks to
@@ -42,9 +42,11 @@ Via `audit-api.service.ts`, against `NEXT_PUBLIC_LL_WEB_AUS_API_HOST`. It calls 
 </Tab>
 </Tabs>
 
-## Audit results embed (LOA-2856/2951/3019/3071)
+## Audit results embed (LOA-2856/2951/3019/3071/3716)
 
-On a completed audit, the plug-in redirects to `/audit/embed/`. That page mints a one-shot exchange token via `GET /integrations/audits/:auditId/external-url?embedContext=iframe&layout=full`, then renders the full portal audit view — sidebar, all sections, key-field review — inside a sandboxed `<iframe>` (`AuditResultsFrame`). This is the **only** audit-results path: the previous per-section pages (`/audit`, `/audit/credit-liabilities`, `/audit/document-health`, etc.) and the `MergedAuditSidebar` component were **removed in LOA-3071**. Those pages duplicated the portal's unified per-section components; the shared components are now the single source of truth.
+As of LOA-3716, the plug-in redirects to `/audit/embed/` as soon as a results link is obtained from
+`useRunReadiness` — which may be before the audit completes. For a complete audit the frame mints
+its own fresh link as before.
 
 The portal mints the exchange URL when `embedContext=iframe`. Adding `layout=full` to the token payload unlocks the full sidebar layout and all audit sections inside the iframe. The `HostBridgeProvider` accepts `postMessage` calls only from the origin in `ENCOMPASS_HOST_ORIGIN` and applies Partitioned (CHIPS) cookies for cross-site embedding. `useEpcActionBridge` wires the iframe ref to the EPC action bridge so the host and the embedded portal can communicate.
 
