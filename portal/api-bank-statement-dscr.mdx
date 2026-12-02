@@ -7,7 +7,7 @@ icon: landmark
 These modules cover bank-statement analysis (fraud and income), the QI calculation exports built from it, and the DSCR (debt service coverage ratio) agent. All endpoints use [`PortalAuthGuard`](/portal/api-auth). The DSCR endpoints additionally gate on a per-lender feature flag.
 
 <Warning>
-The portal API runs on the NestJS Fastify adapter, so multipart uploads are parsed with `req.parts()`, not Express multer. Using `FileInterceptor` / multer on a multipart endpoint (such as the DSCR lease and MISMO imports) throws before the handler runs.
+The portal API runs on the NestJS Fastify adapter, so multipart uploads are parsed with `req.parts()`, not Express multer. Using `FileInterceptor` / multer on a multipart endpoint throws before the handler runs.
 </Warning>
 
 ## bank-statement-upload
@@ -320,11 +320,21 @@ Controller: `portal-dscr-agent/portal-dscr-agent.controller.ts` at `api/v1/porta
 | Method / path | Purpose |
 |---|---|
 | `POST /api/v1/portal/dscr-agent/compute` | `ComputeDscrDto` (borrower, units, loan inputs) → DSCR engine output (HTTP 200) |
-| `POST /api/v1/portal/dscr-agent/lease-pipeline` | Multipart (`files`, ≤8 files × 10MB). LLM lease extraction → `ingestLeases` (HTTP 200). Daily LLM budget exceeded → 400 |
-| `POST /api/v1/portal/dscr-agent/mismo-import` | Multipart single XML (≤25MB). Parses MISMO → DSCR loan input fields via `mismoLoanFieldsToDscrLoanInput` (note rate %→decimal) (HTTP 200) |
-| `POST /api/v1/portal/dscr-agent/pdf` | `ComputeDscrDto` → rendered DSCR PDF (`StreamableFile`, `dscr-<name>-<date>.pdf`) (HTTP 200) |
+|| `POST /api/v1/portal/dscr-agent/lease-pipeline` | S3-staged files (≤8 files × 20MB each). The BFF stages each file in S3 and sends the keys; the API validates keys against the lender and runs LLM lease extraction → `ingestLeases` (HTTP 200). Daily LLM budget exceeded → 400. |
+|| `POST /api/v1/portal/dscr-agent/mismo-import` | S3-staged single XML (≤25MB). The BFF stages the file in S3 and sends the key; the API parses MISMO → DSCR loan input fields via `mismoLoanFieldsToDscrLoanInput` (note rate %→decimal) (HTTP 200). |
+|| `POST /api/v1/portal/dscr-agent/pdf` | `ComputeDscrDto` → rendered DSCR PDF (`StreamableFile`, `dscr-<name>-<date>.pdf`) (HTTP 200) |
 
 Supporting: `dscr-pdf.service.ts`, `portal-dscr-agent.service.ts`, and the libraries `dscr-engine`, `lease-pipeline`, and `mismo-loan-import`.
+
+<Note>
+Since LOA-3737, the lease-pipeline and MISMO-import endpoints accept S3 object
+keys instead of multipart file bodies. The portal BFF stages each file in S3 via
+`lib/dscr-agent/stage-uploads.ts` (one-day lifecycle expiration), performs a
+lender-access check using a Bearer token, then POSTs the key to the API. The API
+validates the key against the lender before reading the file. This change raised
+the per-file lease limit from 10 MB to 20 MB and avoids WAF/API-Gateway body-size
+limits.
+</Note>
 
 ## Related pages
 

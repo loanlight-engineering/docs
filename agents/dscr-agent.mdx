@@ -132,6 +132,11 @@ Event kinds written at each site:
 - **Both trigger reopens** and the **appraisal refresh reopen** — write `owed`.
 - **Rental-income fence** — writes `rental_income_completed` via `AgentRunReconciler.reopenAgentRun`, regardless of whether the row state changed.
 
+**Additional EDU inputs published (LOA-3160).** Alongside the DSCR ratio, the eligibility engine receives two additional evidence streams:
+
+- **Rental payment history** (LOA-3160 #6129) — verified residential rental payment history (renter attribution and housing-late counts) is published to EDU so Deephaven and other lender bundles can apply late-payment rules. When evidence is missing or unverified, named gaps are emitted in place of values. Joint-report rental events on a shared account that cannot be attributed to one borrower remain a known gap.
+- **Appraisal improvement** (LOA-3160 #6128) — appraisal-extracted improvement observations (stated improvement cost, renovation evidence, and Form 1004D decline findings) are published for EDU rules. Stated costs are kept separate from documented improvement costs; lender decisions that cannot be verified from the report produce named gaps.
+
 Migration `20261125214130_dscr_payment` adds the nullable `payment` jsonb column to both `dscr_runs` and `evidence_dscr_agent_events`.
 
 ### rental_income_runs (first_used_rent_zestimate)

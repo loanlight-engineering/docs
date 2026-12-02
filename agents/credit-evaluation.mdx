@@ -199,7 +199,7 @@ from the per-person loan narrative lines. `generateCreditSummary` produces `aiSu
 when no OpenAI client is configured).
 </Accordion>
 <Accordion title="aggregate — verify and persist">
-Before the aggregate transaction (LOA-3842), the agent reconstructs report pages, verifies extracted fields, and reads the ordered date. The verified handoff carries per-field status and matched printed spans, page fingerprints, and an ordered date with occurrences or a named gap. `admitCaptured` writes the resulting `credit_evidence_generations` row — this is now the **only** path that admits a credit evidence generation. If verification is unavailable (e.g. the verifier throws), EDU freezes the published values and retains the facts.
+The aggregate node reconstructs report pages, verifies extracted fields against the printed text, and reads the ordered date. The verified handoff carries per-field status and matched printed spans, page fingerprints, and an ordered date with occurrences or a named gap. `admitCaptured` writes the resulting `credit_evidence_generations` row — this is the only path that admits a credit evidence generation. If verification is unavailable (e.g. the verifier throws), EDU freezes the published values and retains the facts.
 
 The aggregate transaction then builds the completed payload (status `completed`, `extractedData` = facts, `complianceResults`,
 `overallRisk` via `computeOverallRisk`, `aiSummary`, `coveragePercent`, `isScanned`,
@@ -209,7 +209,11 @@ The aggregate transaction then builds the completed payload (status `completed`,
 `INSERT … ON CONFLICT` with `setWhere: ne(status, 'reviewed')`. Then it seeds key-field reviews
 via `keyFieldReviewsService.seedForRun({ agent: "credit", … })`.
 
-**Architecture note (LOA-3842).** Page reconstruction, printed readers and lexer, versioned field and owner verification, credit-event reading, and the ordered-date reader moved from EDU into `src/lib/credit-pipeline/verification`. EDU's admission now calls the credit agent's historical replay functions with the retained bytes, preserving the existing ledger envelope and implementation identities (`edu26-v1`, `credit_field_verifier.v2`, `credit_field_verifier.flow.v1`).
+**EDU admission (LOA-3842, #6127).** The eligibility engine (EDU) now consumes the credit agent's published product only — it no longer re-reads the retained credit PDF, re-runs the field verifier, or replays admission against the retained source. The three re-read paths (`reverifyRecordedCreditEvents`, `replayCreditVerification`, and `readRetainedCreditSource`) are deleted. In their place:
+
+- **Older captures (v2/v3)** — `adoptFrozenCreditEvents` takes each event's frozen, agent-captured fields as-is and labels them `provisional` with `provenance: "captured_before_field_verifier"`. A month-only date remains month-precision; a value the verifier could never read stays `unknown`. The driver serves these values with `basis: "stated"` and detail `credit_event_frozen_capture_provisional`; they are never withheld.
+- **Missing agent verification** — when the agent's verification is unavailable, the named gap `agent_verification_unavailable` is emitted instead of refusing admission. The source-read deadline and `source_read_timeout` refusal are removed.
+- **Structural enforcement** — `eslint-import-boundaries.cjs` adds `EDU_NO_CREDIT_REPORT_REREAD`, which bans the deleted identifiers by name in every EDU arm, so the absence is lint-enforced, not just convention.
 </Accordion>
 </AccordionGroup>
 

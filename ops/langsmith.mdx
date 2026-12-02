@@ -32,10 +32,19 @@ reads both `LANGSMITH_*` and `LANGCHAIN_*` names as fallbacks
 | `LANGSMITH_TRACING` | `true` |
 | `LANGSMITH_ENDPOINT` | `https://api.smith.langchain.com` |
 | `LANGSMITH_PROJECT` | `loanlight-aus` |
-| `LANGSMITH_BASE_URL` | `https://smith.langchain.com` (UI base) |
+| `LANGSMITH_BASE_URL` | `https://smith.langchain.com` (UI origin; used for appraisal, document-health, and PII trace links) |
 | `LANGSMITH_ORG_ID` | `85860921-adac-442f-8e33-711fceed28f7` |
 | `LANGSMITH_API_KEY` | secret `LLApi/LANGSMITH_API_KEY` |
 | `LANGCHAIN_CALLBACKS_BACKGROUND` | `true` |
+
+<Note>
+The health check (`HealthService.checkLangSmithHealth`) resolves its LangSmith URL from
+`LANGSMITH_API_URL || LANGSMITH_ENDPOINT || LANGCHAIN_ENDPOINT`. Infra sets
+`LANGSMITH_ENDPOINT`; `LANGSMITH_API_URL` is never set in deployment. Before
+LOA-3722 only `LANGSMITH_API_URL` was read, so `/health/full` always answered 503
+in deployed environments. The LangSmith SDK is `langsmith ^0.14.0` (upgraded from
+`^0.11.3` in LOA-3722).
+</Note>
 
 ## How runs are named
 
@@ -74,9 +83,16 @@ to `BUG_REPORT_AGENT_TYPES` in
 To find every trace for one audit, filter LangSmith root runs on
 `metadata.auditRunId`. `LangSmithTracesService.getTracesForAuditRun(auditRunId)`
 (`packages/api/src/audit/services/langsmith-traces.service.ts`) does exactly this:
-it lists root runs by `auditRunId`, reads `run.extra.metadata.agentType` (falling
-back to parsing the run name on `-Loan-`), and returns `RelatedTrace[]`
-(`{ trace_id, agent_type, run_name }`).
+it queries root runs by `auditRunId` using `client.runs.query` (LangSmith SDK
+v2, LOA-3722), searching from the audit run's `started_at` as a time-window
+floor (falling back to LangSmith's 400-day retention when the start is unknown).
+It reads `run.extra.metadata.agentType` (falling back to parsing the run name on
+`-Loan-`) and returns `RelatedTrace[]` (`{ trace_id, agent_type, run_name }`).
+
+The v2 API indexes a root run only once it ends, so a bug report filed while an
+agent is still running stores no trace for that agent. Completed agents are
+unaffected; Octy's trace views re-read on every open and fill in once the agent
+finishes.
 </Tip>
 
 ### Resolvable trace links
@@ -89,9 +105,11 @@ Two code paths persist a clickable trace URL:
   run id is pinned into `config.runId` so the stored URL resolves to the real
   trace.
 - **Pre-audit dry-run** — `resolveTraceUrl()`
-  (`packages/api/src/dry-run/dry-run.service.ts`) polls `client.listRuns`
-  (filtering on `dryRunId` metadata and `is_root`) for up to ~12s, then returns
-  `` `${uiBase}${run.app_path}` ``.
+  (`packages/api/src/dry-run/dry-run.service.ts`) uses `client.runs.getURL`
+  (LangSmith SDK v2, LOA-3722) for the root run id the runner already pins,
+  returning the URL LangSmith provides directly. This replaces the former
+  `client.listRuns` poll (deprecated Jan 2027); the new call also works while the
+  run is still in progress, since `getURL` does not wait for the run to end.
 
 The `agent_runs` and `appraisal_runs` tables both carry a `langsmith_url` column
 so a resolved trace link survives on the run record.
