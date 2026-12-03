@@ -235,6 +235,8 @@ The LlamaCloud lane is a **test lane**, selectable from Octy as an experiment ca
 Merges candidate sources (Reducto, XML, and corrections). XML priority 100 wins; seeds
 pseudo-candidates at `priority_override` 0 (marked `is_guard_seed`) from `extractedData` when the
 Reducto map is empty.
+
+**Printed-values snapshot (LOA-3326).** `resolveFields` is the single producer of the printed-values snapshot for every extraction lane (Reducto, XML, Textract, LlamaCloud). After merging candidates, it re-runs the same post-acquisition graph nodes on a correction-free clone of the acquired result — skipping paid-vendor nodes (ATTOM, Mashvisor, market comps) — and writes the resulting field values to `appraisal_corrections.original_provenance` (nullable jsonb, Atlas migration `20261201200028_appraisal_corrections_original_provenance.sql`). This snapshot is the source of truth for correction undo: when a reviewer deletes a correction, the run restores the value the appraisal originally printed, with its original citation and provenance, rather than the corrected value. A `PrintedValuesPassError` makes the extraction unrecoverable — no retry, no save — leaving stored corrections and printed values unchanged.
 </Accordion>
 <Accordion title="normalizeAdapter">
 Syncs `formType` to the normalized `extractedData.form_type` before the coverage and ATTOM
@@ -845,9 +847,9 @@ the field maps, and `cross_doc_validation`.
 ### Appraisal rules
 
 The rule definitions live in `lib/appraisal-pipeline/rules/definitions` (registry
-`rule-registry.ts`) and span **68 rules** across these prefixes: `SUBJ_` (14), `SITE_` (8),
+`rule-registry.ts`) and span **77 rules** across these prefixes: `SUBJ_` (14), `SITE_` (8),
 `EXH_` (6), `NEIGH_` (6), `COMP_` (6), `CONT_` (6), `IMP_` (6), `APPR_` (3), `CONDO_` (4),
-`REC_` (3), `INCOME_` (2), `RENT_` (2), `GEN_` (1), `UNIT_` (1). The rules are agency-aware
+`NWC_` (9), `REC_` (3), `INCOME_` (2), `RENT_` (2), `GEN_` (1), `UNIT_` (1). The rules are agency-aware
 (`AgencySource`: `fannie_mae`, `freddie_mac`), support compound conditions (`compound-walker`,
 `condition-schema`), and use `feature-gates`.
 
@@ -859,6 +861,24 @@ The rule definitions live in `lib/appraisal-pipeline/rules/definitions` (registr
 - **NEEDS_INFO:** no closed in-project comparable, and project membership or sale state is unknown for at least one comparable. A grid with no evidence comps, or only non-closed comps, is also `NEEDS_INFO`.
 
 Sale-date state per comparable is `CLOSED`, `NOT_CLOSED`, or `UNKNOWN`. A not-closed signal always wins; a UAD 2.6 contract-only date (e.g. `c04/25`) is `NOT_CLOSED`. Project membership on UAD 3.6 uses the existing `is_in_subject_subdivision` leaf; UAD 2.6 PDF uses the Reducto schema; UAD 2.6 XML uses normalized project-name equality. Default severity is `WARNING`; lenders may raise it to `FAIL`. Delivered to all lenders via `APPRAISAL_BUILTIN_RELEASES` (`condo-004-v1`), seeded by the post-deploy RuleOps reconcile — no manual step.
+</Note>
+
+<Note>
+**NWC_001–009 — Non-Warrantable Condo checks (LOA-3326):** Nine lender-neutral rules for Form 1073 and Form 1075 condo appraisals. Every other form returns `SKIPPED`. Ships in built-in release `non-warrantable-v1`, delivered to all lenders via the post-deploy RuleOps reconcile.
+
+| Rule code | Name |
+|---|---|
+| `NWC_001` | Single-Entity Ownership |
+| `NWC_002` | Owner-Occupied or Second-Home Share |
+| `NWC_003` | Commercial Space |
+| `NWC_004` | Annual HOA Reserve Allocation |
+| `NWC_005` | Project Completion |
+| `NWC_006` | Whole-Project Units Sold |
+| `NWC_007` | Assessment Delinquencies |
+| `NWC_008` | Active Litigation |
+| `NWC_009` | Deferred Maintenance |
+
+Default severity is `WARNING` for all nine; lenders may configure `FAIL` per-rule or per-program. A true positive reads `"Potential Non-Warrantable Condo: …"`. Missing or conflicting evidence returns `NEEDS_INFO` and names the HOA / Condo Project Questionnaire. Unit counts must be finite non-negative integers; a fractional or negative count also returns `NEEDS_INFO`.
 </Note>
 
 <Note>
@@ -924,7 +944,7 @@ condition, site/hazard + ADU, property-type classification, condo project, sales
 occupancy/solar/income/deferred-maintenance groups) on top of new Phase 1.5 extraction signals in
 the adapter and `appraisal-data` schema. These DH rules are compound rules evaluated by the shared
 `compound-walker`; they are written only into the Deephaven lender's active rule set and are not
-part of the 67-rule core registry.
+part of the 77-rule core registry.
 
 **Five Phase 1.5 rules retired (LOA-2582, LOA-2576).** The following rules were removed from the Deephaven bundle and from Deephaven's active rule sets after a production review by Max Klein (2026-08-27). Historical findings are preserved (outcome rows store the plain-text `rule_code` with no FK):
 
