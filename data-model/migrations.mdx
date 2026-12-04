@@ -190,6 +190,24 @@ populated local DB, drop and rebuild, clearing the **`drizzle` schema** (not jus
 
 The `DbMigrate` Lambda runs as a CloudFormation custom resource on every deploy. Before LOA-1919, a blocked statement would silently exhaust the Lambda's full budget (up to 15 minutes), and CloudFormation's failure reason named neither the statement nor its blocker. Three hardening measures now apply:
 
+### DbMigrateFn applies Atlas only (LOA-3620)
+
+As of LOA-3620, `DbMigrateFn` applies Atlas migrations only — it no longer reads or references the frozen Drizzle chain. `decide.ts::decideMigrateAction` examines the database state and chooses one of four outcomes:
+
+| Condition | Action |
+|---|---|
+| `PUBLIC` schema holds CREATE on `public` | Refused (`public_create_granted`); checked first on every path. |
+| Atlas `schema_revisions` table present | `apply` — `atlas migrate apply` runs; a drift check is required. |
+| No revisions table, Drizzle ledger present | Refused (`drizzle_without_atlas`). |
+| No revisions table, no ledger, public tables present | Refused (`unrecognised_database`). |
+| No revisions table, no ledger, no public tables | `fresh` — Atlas builds the schema from v1; a skipped drift check is allowed only here. |
+
+On a `fresh` build the Lambda: grants `CREATE ON SCHEMA public TO PUBLIC` only while Atlas applies (revoked after, including on failure); supplies `createrole_self_grant=set,inherit` on the apply URL so Atlas can run `OWNER TO` as a non-superuser master; then calls `fence-acl.ts::normaliseFenceAcl` to reset protected fence-table ACLs.
+
+`ruleops_fence_writer` / `ruleops_fence_reader` are no longer created by `DbInit`. They are created by Atlas migration v1 and their grants are verified in the `db-init/index.ts::grantAndVerifyFence` step (the mirror-identities phase after migrations).
+
+The Lambda asset no longer bundles `db/migrations/` or `drizzle-handover.json`; the content hash covers only the Atlas directory. `reconcile.ts` (the post-squash ledger reconciliation step) was deleted — it is no longer needed.
+
 **Session guards.** Immediately after connecting, the handler applies three Postgres session-level settings to the migration connection:
 
 ```sql

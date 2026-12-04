@@ -39,10 +39,25 @@ A run is **preliminary** when at least one of the following is true for any unit
 - The market rent came from a Rent Zestimate or the 1003 stated rent (not the appraisal).
 - The unit's occupancy was assumed rather than verified.
 - A lease is pending.
+- An uploaded document that could be a lease is unread or could not be extracted. The ratio is still shown; the unread document is named on the page so an underwriter knows why the result is preliminary (LOA-3880).
 
 While preliminary, the portal shows a note (built from `header.preliminary.note`) describing which inputs are outstanding and what will verify each one. Rent-rule and worksheet rows that the appraisal would settle are hidden; pending lease-required rows still show. Once the appraisal provides a verified market rent the run is re-computed and the note is removed.
 
 A withheld run (needs-info codes present) has no ratio regardless of preliminary status.
+
+### Lease matching (LOA-3880)
+
+Leases are matched to the subject property using the existing `matchPropertyAddress` rule. A lease for a different property is never used (and the page explains why); a lease whose address cannot be matched either way is used with a request for the underwriter to confirm it.
+
+Each lease in a multi-lease PDF is extracted and placed on its own unit. When the unit number a lease prints and the appraisal rent schedule disagree, the unit sharing the same rent and start date wins (with a request to confirm). Leases read but not placed on any unit appear in a **Leases not used** section under the rent table.
+
+On a single-unit property, the subject's market rent from the appraisal (Form 1007 value) is used and verified whether or not the income approach was developed. Comparable rents are never used for the market rent input, and Form 1007 is never applied on 2–4 unit properties.
+
+The closing date used to validate lease terms is resolved in this order: the closing date saved with the audit, then the loan's note date, then the audit's start date.
+
+### Ratio without LTV (LOA-3880)
+
+A DSCR ratio no longer requires an LTV value. The one exception is an interest-only loan at a lender that caps LTV for interest-only loans: the agent shows a preliminary ratio on the fully amortizing payment until the LTV is known.
 
 ### Ratio provenance
 
@@ -62,8 +77,12 @@ A needs-info code signals that the ratio cannot be computed because a required i
 | `DSCR_NI_NO_PRODUCT` | Loan product not in the supported set. |
 | `DSCR_NI_NO_PITIA` | Taxes/insurance/association data missing. |
 | `DSCR_NI_TIA_INCOMPLETE` | Tax/insurance fields only partially populated. |
-| `DSCR_NI_NO_LTV` | LTV absent. |
 | `DSCR_NI_RATIO_IMPLAUSIBLE` | Computed ratio falls outside a sanity range. |
+
+<Note>
+`DSCR_NI_NO_LTV` was removed in LOA-3880. The agent no longer withholds the ratio for a missing LTV except on interest-only loans at lenders with an IO LTV cap (which emit a preliminary ratio instead). The code label is retained for display on runs saved before this change.
+`RI_NI_EXTRACTION_INCOMPLETE` was also removed in LOA-3880. An unread document that might be a lease now makes the run preliminary but no longer withholds the ratio.
+</Note>
 | `DSCR_NI_IO_NO_FICO` | IO gate requires FICO but it is unknown. |
 | `DSCR_NI_FN_UNKNOWN_IO` | Foreign-national path requires IO term but it is unknown. |
 | `DSCR_NI_LENDER_PARAM_UNSET` | A required engine parameter is not set in `eligibility_configs.dscr_params`. |

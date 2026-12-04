@@ -451,6 +451,25 @@ Monitors ship with the reconciler (`observability/datadog/`), covering both prod
 - `ruleops-rule-export-lost` / `ruleops-rule-export-lost-int` — fires when an S3 export does not land within the expected window.
 - `ruleops-export-gap-recovery-broken` / `ruleops-export-gap-recovery-broken-int` — fires when a gap-recovery repair attempt fails.
 
+## Rules catalog (read-only)
+
+A `rules-catalog` controller at `api/v1/portal/rules-catalog` serves read-only catalog views of every rule type for the Settings → Rules pages (LOA-3845/3846/3847). All routes are available to every signed-in portal role for the effective lender.
+
+| Method / path | Purpose |
+|---|---|
+| `GET /api/v1/portal/rules-catalog/programs` | The lender's program list keyed from `document_expiration.loan_programs`, labelled by `name`, in config order. The catch-all default is hidden; `DEFAULT` config returns no programs. |
+| `GET /api/v1/portal/rules-catalog/check-availability` | Whether each check is runnable for this lender. A check is available when its agent is entitled or pulled in by `requiredClosure`, using the router's `loadEntitlements` (zero-rows fallback included). Now covers Appraisal and Credit in addition to the pipeline agents (LOA-3847). |
+| `GET /api/v1/portal/rules-catalog/urla-completeness` | Per-check `{ on, setting }` for All programs, Unmatched loans, and every listed program in one response. The old `program` query param, `availablePrograms`, and `scope` fields are removed (LOA-3845). |
+| `GET /api/v1/portal/rules-catalog/property-data` | Same shape as `urla-completeness`. Lot-size cap resolved from `resolveProgramMatrix` in `general.rules.ts`. |
+| `GET /api/v1/portal/rules-catalog/document-health` | Each classified, allowed document with its requirement per scope (All programs, Unmatched loans, each program), signature flag, validity and warning days, and 1003-answer pill states. `DocumentHealthCatalogService` builds rows from one strict read of the lender's effective config (`loadSectionStrict`, `loadConfigStrict`). A failed read returns 503. Reports "isn't turned on" for lenders whose entitlement excludes `documentHealth`. |
+| `GET /api/v1/portal/rules-catalog/data-consistency` | One row per PII field (excluding vesting entity name and entity tax ID) with active `pii_field_doc_type_rules` as labelled tags. `DataConsistencyCatalogService` returns sections from a fixed typed map. A failed read returns 503. Reports "isn't turned on" for lenders whose entitlement excludes `piiValidation`. |
+| `GET /api/v1/portal/rules-catalog/appraisal` | The lender's active appraisal rule set, its rule-set programs mapped to list programs by exact `match_doc_type`, and the `loanlight`-source rules with their lender-wide and program copies (LOA-3847). Deactivated programs are excluded. A failed read returns 503. |
+| `GET /api/v1/portal/rules-catalog/credit` | Same shape as the appraisal catalog but for the Credit rule set, listing every rule regardless of source (LOA-3847). |
+
+The config is read through strict loader reads (`loadSectionStrict`, `loadConfigStrict`) for the catalog endpoints that need it; a failed DB section raises 503 rather than returning default-on cells or an empty picker.
+
+Rule severity can be bulk-updated for the active rule set by rule code from the catalog views: a new `RuleSeverityControls` component issues `PATCH /api/settings/rule-sets/:id/rule-codes` or `PATCH /api/settings/credit-rule-sets/:id/rule-codes` (BFF routes added in LOA-3847) to edit severity and on/off on up to 100 unique rule codes in one RuleOps edit, refusing stale, duplicate, over-limit, or agency-source requests.
+
 ## portal-income-rules
 
 Controller: `portal-income-rules/portal-income-rules.controller.ts` at `api/v1/portal/income-rules`. Same template-adoption pattern via `IncomeRuleSetsService`.

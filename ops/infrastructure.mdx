@@ -92,16 +92,15 @@ conventions.
     It also defines API infra lambdas under `packages/api/infra/lambda/`: the API
     Gateway authorizer shims (`auth/index.ts`, `auth/encompass.ts`,
     `auth/partner.ts`) and the DB lifecycle lambdas (`db-migration`, `db-init`,
-    `db-migrate`, `credit-audit-null-monitor`). The `db-migrate` Lambda was extended
-    (LOA-1495) with `read-migrations.ts` (reads the current applied-migrations ledger)
-    and `reconcile.ts` (ledger reconciliation for post-squash deploys — inserts baseline
-    hashes without running schema DDL).
+    `db-migrate`, `credit-audit-null-monitor`). The `db-migrate` Lambda applies Atlas migrations only (LOA-3620); it no longer reads the drizzle chain. See [`decide.ts`](/data-model/migrations#migration-lambda-runtime-guards-loa-1919) for how the Lambda determines the right action from database state.
 
     **Database bastion (ASG-managed).** `DatabaseAccessStack` deploys a single-instance Auto Scaling Group rather than a fixed EC2 host. The group replaces its instance every 30 days (`maxInstanceLifetime`). If the tunnel script reports `"Auto Scaling Group ... has no InService instance"`, the bastion is mid-recycle — retry in a couple of minutes. Run `pnpm db:connect:int:read` (or `:write`, `:prod:read`) from `packages/api`; the scripts resolve the live instance through the ASG export automatically.
 
     IAM policies for `DatabaseAccessStack` must grant `ssm:TerminateSession` on `arn:aws:ssm:*:*:session/${aws:username}-*` (a `session` resource), **not** the instance ARN. Scoping `ssm:TerminateSession` to the instance ARN opens the tunnel but then denies teardown. `autoscaling:DescribeAutoScalingGroups` is also required — a policy written for the old fixed-instance flow that omits this permission fails at bastion resolution.
 
     **Aurora cluster topology (LOA-1712).** The `LLApiDatabaseStack` Aurora cluster now runs **two instances**: the Serverless v2 writer and a Serverless v2 reader (`ClusterInstance.serverlessV2("reader", { scaleWithWriter: true, … })`). `scaleWithWriter: true` maps to promotion tier 1, so the reader’s ACU tracks the writer’s — it is a warm failover target, not an idle one. Aurora promotes the reader automatically on a writer or AZ failure; the app connects via `cluster.clusterEndpoint` (the writer endpoint) which is moved by failover with no code change. Performance Insights and the CMK are mirrored on both instances. The `AuroraAcuCeilingAlarm` threshold was sized against one writer; post-deploy CloudWatch will show whether the 29-ACU ceiling still fits a two-instance cluster.
+
+    **ECS task protection (LOA-3323).** API tasks can now hold ECS task protection while audits are in-flight. `grantTaskProtectionPermissions` in `application-stack.ts` grants `ecs:UpdateTaskProtection` on `task/<cluster>/*` to the task role (with the `ecs:cluster` condition, as a separate statement from the read-only grant). `AUDIT_TASK_PROTECTION_ENABLED` is `"true"` for both PROD and INT (previously INT was off). A failed `PUT /task-protection/v1/state` call logs `{ event: "task_protection.put_failed", action, httpStatus }` where `action` is one of `acquire`, `renew`, or `release`. The INT Datadog monitor `task-protection-acquire-failed-int` alerts on a first failed `acquire` in INT (P3). Deploy behaviour: a deploy now waits for in-flight audits to finish on old tasks before stopping them — typically up to ~10 minutes (longest audit in flight), at most the 57-minute orchestrator timeout.
 
     **Disaster recovery:** `packages/api/infra/DR_RUNBOOK_AURORA_RESTORE.md` is the
     canonical Aurora PostgreSQL Serverless v2 restore runbook for `LLApi` (replaces the

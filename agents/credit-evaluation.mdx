@@ -97,6 +97,22 @@ Request body size for Mode A intake is bounded by `src/bootstrap/route-body-limi
 Mode A is in shadow-only rollout under the `isEvidenceEnabled` gate. Its routing decisions do not affect Mode B runs at the same lender.
 </Note>
 
+## Platform ports (LOA-3663)
+
+`CreditPlatformPortsModule` (`@Global`, registered in `AppModule`) is the single binding site for all platform services credit reaches. It declares and binds:
+
+| Token | Provides |
+|---|---|
+| `CREDIT_CONFIG` | Lender configuration |
+| `CREDIT_COST_RECORDER` | Cost recording |
+| `CREDIT_MODEL_RESOLVER` | LLM model resolution |
+| `CREDIT_TRACER` | LangSmith tracing |
+| `CREDIT_BACKGROUND_WORK` | Background work drain (`useExisting: BackgroundWork`) |
+| `CREDIT_DOCUMENT_READER` | PDF reads and Reducto extract job |
+| `CREDIT_FEATURE_GATES` | Lender feature flags (optional `tx`) |
+
+The graph receives these as one `CreditGraphPlatform` object. Credit's context packages (`lib/credit-pipeline`, `modules/portal-credit`, `langgraph/agents/creditEvaluation`, `langgraph/agents/liabilitiesAssessment`) must not import platform services directly — only through these declared ports. `viewer-flag-resolver.ts`, the Reducto ceiling constant, and `TextItemInfo` moved to `@loanlight/api-common` in this same refactor.
+
 ## The graph
 
 The graph is linear:
