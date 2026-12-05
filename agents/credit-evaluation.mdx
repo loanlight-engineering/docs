@@ -440,6 +440,8 @@ LOA-1762 added five optional threshold keys to the existing four:
 
 Rows carrying only the original four keys behave byte-identically to pre-LOA-1762 behavior (the five new keys are all optional). A second-pass re-evaluator (`reevaluateCred024OnAppraisedLtv`) patches CRED_024's entry in an already-computed `complianceResults[]` after the appraisal worker completes with the true appraised-value LTV — the only rule whose basis moves between first and second pass.
 
+**Provisional LTV caveats (LOA-3160, #6249).** When no usable appraisal value is available, the LTV eligibility engine computes a provisional LTV from the loan file (URLA estimate, LOS appraised value, or purchase price — see [DSCR agent: EDU evidence ledger](/agents/dscr-agent#edu-evidence-ledger-loa-3160)). Credit-event presence served to the portal in this state carries an explicit provisional caveat from `src/audits/credit-audit-runs.reader.ts`, so the portal shows the CRED_024 check with a provisional LTV basis until the appraisal provides a final value.
+
 ### Finding citations
 
 Since LOA-2213 (#3329), breach findings for several rules name the offending account(s) in the

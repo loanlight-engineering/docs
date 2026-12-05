@@ -56,6 +56,24 @@ The portal accepts large document uploads for appraisal, credit, income, and ban
   </Tab>
 </Tabs>
 
+## Upload deadlines (LOA-3811)
+
+Every S3 write and cleanup in the portal takes a required `AbortSignal` deadline. `lib/s3.ts::putS3Object` and `::deleteS3Objects` both require a signal and pass it to the AWS SDK `send` call; a caller without one fails at TypeScript compilation.
+
+Deadlines are defined in `lib/request-deadline.ts` and kept below the portal load balancer's 60-second idle timeout (the AWS ALB default; `packages/app/infra/lib/application-stack.ts::ApplicationStack` sets none). A deadline at or beyond 60 s would result in the ALB's own 504 page instead of the route's retryable JSON error.
+
+| Constant | Value | Used by |
+|---|---|---|
+| `UPLOAD_WRITE_DEADLINE_MS` | 45 s | Income, appraisal, and appraisal-action uploads |
+| `CREDIT_UPLOAD_WRITE_DEADLINE_MS` | 30 s | Credit PDF upload |
+| `ROUTE_RESPONSE_DEADLINE_MS` | 48 s | Bank-statement upload and add routes |
+| `API_CALL_DEADLINE_MS` | 50 s | DSCR PDF download route |
+| `S3_CLEANUP_DEADLINE_MS` | 10 s | S3 cleanup after a batch rejected by the API |
+
+One deadline covers the whole request from the body read on. Routes start their deadline immediately after `request.formData()` and pass it through every file read, session check, lender lookup, S3 write, and downstream API call. Server actions start the deadline at action entry (`upload-appraisal.ts::withinUploadDeadline`, `upload-credit.ts::uploadCreditPdf`).
+
+**Timeout responses.** A timed-out route answers HTTP 504 with `"The request timed out. Try again."` (`timedOutResponse`). A timed-out server action returns `"The upload timed out. Try again."`. Both log a breadcrumb. Any other S3 failure keeps its existing 500 or thrown error.
+
 ## Body-size limits
 
 `next.config.ts` raises the upload ceiling well above the largest per-request cap:

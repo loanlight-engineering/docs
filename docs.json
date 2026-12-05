@@ -197,6 +197,7 @@
               "integrations/shadow-audits",
               "integrations/audit-pdf",
               "integrations/frontend-plugin",
+              "integrations/ci-alerts",
               "integrations/infrastructure"
             ]
           }

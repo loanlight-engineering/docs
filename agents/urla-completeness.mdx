@@ -138,6 +138,8 @@ The sink defaults to a no-op and is wired once at app bootstrap by `PipelineMetr
 - `getRuleOptions` / `buildRuleOptionsMap` build per-rule option objects (per-program overrides top-level, with no merge), for example the DTI `threshold`.
 - Program resolution honors `document_expiration.program_resolve_fields` (default `["loanProgramName"]`) and `program_aliases`, mirroring [Document-Health](/agents/document-health). It accepts a `{ loanProgramName, loanType }` bag, so `loanType` can carry the canonical program code (e.g. Priority's `dscr_investor_cashflow`) when the descriptive `loanProgramName` matches no alias (LOA-1584) — this is what lets a lender's per-program `disabled_rules` suppress employment and DTI rules on DSCR loans.
 
+**Luxury Mortgage** disables `SECTION_7_MILITARY_SERVICE` lender-wide across all programs (LOA-3897). Non-QM lenders do not require the Military Service section of the 1003 to be completed. The check appears as **Not applicable** ("Switched off for this lender") in the portal, like other lender-disabled checks. Findings already recorded on past audits before this change are not rewritten.
+
 ## Persistence
 
 There are two entry paths, both ending in the same tables (see [URLA data model](/data-model/urla-data-model)):

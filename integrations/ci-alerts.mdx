@@ -1,0 +1,49 @@
+---
+title: CI alerts
+description: Lambda service that posts Slack alerts when watched GitHub Actions CI runs or deploys fail or recover.
+icon: bell
+---
+
+The `ci-alerts` package (`packages/ci-alerts` in `loanlight-integrations`) is an AWS Lambda service that posts to `#dev-notifications` in Slack when a watched GitHub Actions CI run on `main` fails or recovers, or when a watched deploy fails or is cancelled mid-run (LOA-3883). It runs in the integration account in `us-east-2` and has its own CI and deploy pipelines, so it never rides in the deploys it reports on.
+
+## Watched workflows
+
+`src/decide.ts::WATCHED` defines the two repositories and their watched workflows:
+
+| Repository | Main CI | Deploys |
+|---|---|---|
+| `loanlight-engineering/loanlight-api` | `CI — API` | `Continuous Deployment (Integration)` → "API Int", `Continuous Deployment` → "API prod" |
+| `loanlight-engineering/loanlight-integrations` | `CI - Encompass` | `Deploy Encompass INT` → "Encompass Int", `Deploy Encompass PROD` → "Encompass prod" |
+
+Main CI is watched only on pushes to `main`; deploys are watched from any branch. Each `main` keeps its own independent red/green state, so a red API main does not suppress an Encompass failure.
+
+## Pipeline
+
+A GitHub org webhook delivers run and job events to the receiver Lambda:
+
+1. **Receiver** (`src/receiver.ts`) — validates the HMAC-SHA256 signature and drops runs and jobs outside the watched set. Strips event data down to the fields in `src/record.ts` before publishing to an EventBridge bus.
+2. **Handler** (`src/handler.ts`) — an EventBridge bus rule matches only `action: completed` events; the handler returns immediately on any other action.
+   - **Job events** go straight to the handler: job records are written to S3 and the function returns.
+   - **Run events** wait 30 s in a FIFO SQS queue with one message group before reaching the handler. This ensures job events recorded during those 30 s are available for the run decision, and prevents two runs finishing at the same time from both reading a main as green.
+3. The handler writes run and job records to a private S3 bucket (`runs/` prefix, 400-day expiry), calls `decide`, and posts any alerts to a Slack incoming webhook.
+
+## Alert rules
+
+| Scenario | Alert |
+|---|---|
+| Main CI goes red (first failure after green) | `ci-main-failed` — names the failing job and step |
+| Main CI recovers to green | `ci-main-recovered` — includes when it went red |
+| Deploy fails or times out | `deploy-failed` — names the failing job and step |
+| Deploy cancelled after a job started a step | `deploy-cancelled` — names the job, step, and elapsed minutes |
+| Deploy cancelled before any job started a step (replaced while still queued) | No alert |
+| Subsequent failures while main is already red | No alert (state is tracked, not spammed) |
+
+Ordering for main CI uses run number and attempt — redeliveries and older runs are ignored. `timed_out` counts as failed. All watched deploy workflows set `cancel-in-progress: false`, so a running deploy is never superseded mid-job.
+
+## Failure handling
+
+Dead letters on either SQS queue and Lambda errors alarm through SNS → AWS Chatbot (`ci-alerts-ops`) into the same `#dev-notifications` channel. A Slack non-2xx throws, causing the event to retry and eventually dead-letter if the channel is persistently unavailable. The EventBridge bus target stops retrying after one hour and parks the event in the dead-letter queue; the DLQ alarm reads depth over 5-minute periods.
+
+## CI and deployment
+
+The service has its own CI workflow (`ci-ci-alerts.yml`) and deploy workflow (`deploy-ci-alerts-int.yml`). Deploy with the standard integrations CDK toolchain targeting the integration account in `us-east-2`.

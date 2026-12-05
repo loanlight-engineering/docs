@@ -125,9 +125,7 @@ The app reads the bundle from `/etc/ssl/certs/rds-ca-bundle.pem` (or `DB_SSL_CA`
 
 `DB_CUSTOM_RESOURCE_BOOTSTRAP_VERSION` was bumped from `'1'` to `'2'` to trigger a CloudFormation re-run of `DbInit` and `DbMigrate` so their first TLS run happened while Aurora still accepted plain-text connections.
 
-<Note>
-`rds.force_ssl` remains `0` — the second PR that enables it (rejecting plain-text connections) ships after TLS is verified in INT and prod.
-</Note>
+**Plain-text connections refused (LOA-98, #686).** `rds.force_ssl = 1` is now set on the Aurora cluster parameter group (`database-stack.ts::DatabaseStack`). The parameter is dynamic — no instance reboot required — and both Int and prod confirmed all connections were already TLSv1.3 before the change was applied (83,070 Int connections and 130,716 prod connections in the preceding period). The only plain-text sessions (`rdsadmin`, RDS Data API) connect via the database host's local socket, which `force_ssl` does not reject.
 
 ## Database access
 

@@ -40,10 +40,33 @@ A run is **preliminary** when at least one of the following is true for any unit
 - The unit's occupancy was assumed rather than verified.
 - A lease is pending.
 - An uploaded document that could be a lease is unread or could not be extracted. The ratio is still shown; the unread document is named on the page so an underwriter knows why the result is preliminary (LOA-3880).
+- A flood certificate that could not be read, when the appraisal also provides no flood zone. The flood line is $0, unverified, with a note explaining why (LOA-3896).
+- A lease whose address was read below the confidence floor and was excluded because it matched another property's address (LOA-3896).
 
 While preliminary, the portal shows a note (built from `header.preliminary.note`) describing which inputs are outstanding and what will verify each one. Rent-rule and worksheet rows that the appraisal would settle are hidden; pending lease-required rows still show. Once the appraisal provides a verified market rent the run is re-computed and the note is removed.
 
 A withheld run (needs-info codes present) has no ratio regardless of preliminary status.
+
+### Appraisal wait state (LOA-3896)
+
+When the appraisal in the file is queued or being extracted, the DSCR page holds all checks and shows the qualifying payment but no ratio. The DSCR tile and the rent tile indicate that the appraisal is being read; DSCR reads **Pending** in the sidebar, the check count, and the dashboard count. No persistent state is added — `appraisalReadStateSubquery` (`modules/portal-appraisal/appraisal-read-state.ts`) works out the state on each page load. The wait ends at the appraisal agent's existing 120-minute ledger deadline.
+
+The appraisal read state values are:
+
+| State | Meaning |
+|---|---|
+| `"reading"` | Appraisal is queued or being extracted. All checks are held; the payment is shown but no ratio. |
+| `"unread"` | The appraisal failed or timed out. The preliminary ratio is shown with a note that the appraisal could not be read. |
+| `"update_unread"` | An appraisal update or re-read failed; an earlier version was successfully read. The preliminary ratio from the earlier version is shown with a note about the failed update. |
+| `null` | The appraisal was read, or the audit has no appraisal. Normal DSCR result applies. |
+
+A DSCR agent whose last refresh failed shows **Pending** in the sidebar (not failed) while the appraisal is still in the `"reading"` state.
+
+`getAuditOverview` and `getChecksCompleted` read the agent ledger rows through `shown-agent-rows.ts::readShownAgentRows`, which also feeds the appraisal-wait logic.
+
+**Flood certificate.** When an appraisal is in the file but provides no flood zone answer, and no flood certificate is present, the flood line is $0, verified, with no open question. When a flood certificate exists but could not be read, and the appraisal also provides no flood zone, the flood line is $0 and the ratio is preliminary, with a note explaining the reason.
+
+**Message wording.** The page asks the underwriter to check a document that is already in the file — it no longer asks for a clearer copy. The broker outreach email does not ask for a lease that could not be read unless the unit can be identified. When nothing says whose unread lease it is, the email asks for the unit's lease "unless it's already in the file". The "hard to read" and address warnings omit the unit number when the page already contains a question to confirm the unit.
 
 ### Lease matching (LOA-3880)
 
@@ -155,6 +178,8 @@ Event kinds written at each site:
 
 - **Rental payment history** (LOA-3160 #6129) — verified residential rental payment history (renter attribution and housing-late counts) is published to EDU so Deephaven and other lender bundles can apply late-payment rules. When evidence is missing or unverified, named gaps are emitted in place of values. Joint-report rental events on a shared account that cannot be attributed to one borrower remain a known gap.
 - **Appraisal improvement** (LOA-3160 #6128) — appraisal-extracted improvement observations (stated improvement cost, renovation evidence, and Form 1004D decline findings) are published for EDU rules. Stated costs are kept separate from documented improvement costs; lender decisions that cannot be verified from the report produce named gaps.
+- **Provisional LTV from loan-file values** (LOA-3160, #6221) — when no usable appraisal value is in the file, the LTV eligibility engine computes a provisional LTV from the loan file in priority order: the retained URLA property estimate, the captured LOS appraised value, or (on purchases) the purchase price. When a lender bundle calls for a lesser-of purchase basis, the lower of the loan-file value and the price is used. The portal eligibility card labels the result provisional and names the evidence gap (`provisional-readings.json`). When no usable fallback remains the existing appraisal gap is kept and the computed maximum continues. Labels live in `packages/app/src/lib/ltv-code-labels/provisional-readings.json`.
+- **Credit-event presence with provisional caveats** (LOA-3160, #6249) — when LTV is provisional, credit-event presence for eligibility rules is served from `src/audits/credit-audit-runs.reader.ts` with an explicit provisional caveat, so the portal can show the check with its provisional LTV basis until the appraisal provides a final value. LTV evaluation never blocks on a missing input — every unresolvable stop becomes a named gap rather than withholding the result.
 
 Migration `20261125214130_dscr_payment` adds the nullable `payment` jsonb column to both `dscr_runs` and `evidence_dscr_agent_events`.
 
